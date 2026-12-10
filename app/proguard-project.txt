@@ -67,3 +67,14 @@
 
 -dontwarn androidx.window.extensions.**
 -dontwarn androidx.window.sidecar.**
+
+# Mezzanine dispatches on Class.canonicalName against these interfaces'
+# original names (see generated MezzanineInternal). Renaming them breaks
+# every mezzanine() lookup in minified builds ("Unsupported type ...").
+-keep class acr.browser.lightning.html.bookmark.BookmarkPageReader { *; }
+-keep class acr.browser.lightning.html.homepage.HomePageReader { *; }
+-keep class acr.browser.lightning.html.ListPageReader { *; }
+-keep class acr.browser.lightning.js.InvertPage { *; }
+-keep class acr.browser.lightning.js.TextReflow { *; }
+-keep class acr.browser.lightning.js.ThemeColor { *; }
+-keep class com.anthonycr.mezzanine._Mezzanine_* { *; }
