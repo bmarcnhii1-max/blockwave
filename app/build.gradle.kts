@@ -21,7 +21,7 @@ android {
         // 26 (Android 8.0): minimum required by GeckoView 160 (experimental engine).
         minSdk = 26
         targetSdk = 37
-        versionName = "1.0.2"
+        versionName = "1.1.0"
         vectorDrawables.useSupportLibrary = true
     }
 
@@ -84,19 +84,19 @@ android {
             enableUnitTestCoverage = false
             enableAndroidTestCoverage = false
 
+            // Release ships arm64-v8a only, matching the 1.0.x release APKs
+            // (a universal APK with GeckoView x86 libraries balloons past 500 MB).
+            // x86_64 stays debug-only for emulators.
             ndk {
                 abiFilters.add("arm64-v8a")
-                abiFilters.add("armeabi-v7a")
-                abiFilters.add("x86_64")
-                abiFilters.add("x86")
             }
         }
     }
 
     flavorDimensions.add("capabilities")
 
-    // BlockWave public release 1.0.2 — bump on every release so the APK installs as an update.
-    val commonVersionCode = 104
+    // BlockWave public release 1.1.0 — bump on every release so the APK installs as an update.
+    val commonVersionCode = 110
 
     productFlavors {
         create("lightningPlus") {

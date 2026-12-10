@@ -1,6 +1,29 @@
 Change Log
 ==========
 
+BlockWave 1.1.0
+----------------------------
+- New: Adblock engine rewritten in Rust (rust/adblock-matcher, JNI): EasyList parsing,
+  matching and cosmetic filtering now run natively with a required-literal prefilter
+  (~4x faster matching than the Kotlin matcher). The Kotlin implementations were removed.
+  Toggle in Settings -> Ad blocking -> "Native (Rust) adblock core".
+- New: Custom filter lists by https URL (Settings -> Ad blocking -> Custom filter lists),
+  with per-list rule counts and update times.
+- New: HTTPS-only upgrade mode (Settings -> Privacy).
+- New: Blocked hosts list on the current page (Page Tools).
+- New: Element picker — Page Tools -> Hide element saves a per-site cosmetic rule.
+- New: Find-in-page in the Gecko screen.
+- Fixed: Master "Block ads" switch now applies immediately (previously required restart).
+- Fixed: "Update filter lists now" actually revalidates instead of serving the 365-day HTTP cache.
+- Fixed: Filter downloads validate payload shape; HTML error pages can no longer replace a good cached list.
+- Fixed: Cosmetic ~domain exclusions now suppress only their own selector.
+- Fixed: Blocked counter resets per page; allowlist is per registrable domain and session-only in incognito.
+- Fixed: Gecko system Back navigates tab history instead of exiting; popup tabs are ad-checked and capped;
+  address bar uses the configured search engine; engine failures show a message instead of silently closing.
+- Fixed: Incognito no longer persists allowlist entries or exposes Open in Gecko.
+- Fixed: LeakCanary launcher icon hidden in debug builds; allowBackup disabled; javascript: intent scheme removed.
+- Fixed: Release dependency lockfile regenerated (release builds were broken); 16 KB page-size aligned native library.
+
 Upcoming
 ----------------------------
 - New: Modernized UI components
