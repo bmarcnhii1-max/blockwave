@@ -356,11 +356,21 @@ class EasyListAdBlocker @Inject constructor(
 
     override fun isAd(uri: Uri, pageUri: Uri?, isMainFrame: Boolean): Boolean {
         awaitReady()
-        val resourceType = when {
-            isMainFrame -> "document"
-            else -> inferType(uri.toString())
-        }
-        return nativeMatcher?.isBlocked(uri.toString(), pageUri?.toString(), resourceType) ?: false
+        return nativeMatcher?.isBlocked(uri.toString(), pageUri?.toString(), resourceTypeFor(uri, isMainFrame)) ?: false
+    }
+
+    /**
+     * True if an EasyList exception rule covers this request. CompositeAdBlocker
+     * uses this to veto hosts-file blocks (exceptions win over both engines).
+     */
+    fun isExcepted(uri: Uri, pageUri: Uri?, isMainFrame: Boolean): Boolean {
+        awaitReady()
+        return nativeMatcher?.isExcepted(uri.toString(), pageUri?.toString(), resourceTypeFor(uri, isMainFrame)) ?: false
+    }
+
+    private fun resourceTypeFor(uri: Uri, isMainFrame: Boolean): String? = when {
+        isMainFrame -> "document"
+        else -> inferType(uri.toString())
     }
 
     private fun inferType(url: String): String? {

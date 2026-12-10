@@ -6,3 +6,7 @@
 !
 ! Pornhub pre-roll creatives (first-party CDN, path never used by real videos):
 ||evtubescms.phncdn.com/pre_videos/
+! Pornhub player adroll beacons: blocking these stalls the player before it
+! ever asks for content (adroll decision never completes). Let the reporting
+! endpoints through; the creatives themselves are blocked above/by lists.
+@@||etahub.com/events

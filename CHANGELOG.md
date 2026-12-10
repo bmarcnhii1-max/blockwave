@@ -1,6 +1,18 @@
 Change Log
 ==========
 
+BlockWave 1.1.1
+----------------------------
+- Fixed: Pornhub (and similar) playback stuck before content after blocking the pre-roll.
+  Blocked direct media files (.mp4/.webm/.mov) are now answered with a tiny valid MP4 so the
+  ad <video> element fires 'ended' and the player advances to the real content instead of
+  buffering forever on a 404.
+- Fixed: EasyList exception rules now veto hosts-file blocks too (CompositeAdBlocker).
+  The bundled supplements allow etahub beacons through so the Pornhub player's adroll
+  decision can complete; the creatives themselves remain blocked.
+- Fixed: Minified release builds crashed on launch ("Unsupported type class ...").
+  Mezzanine reader interfaces are now kept from R8 renaming (they dispatch on canonical name).
+
 BlockWave 1.1.0
 ----------------------------
 - New: Adblock engine rewritten in Rust (rust/adblock-matcher, JNI): EasyList parsing,

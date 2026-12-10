@@ -103,6 +103,26 @@ pub extern "system" fn Java_acr_browser_lightning_adblock_easylist_NativeAdblock
 }
 
 #[unsafe(no_mangle)]
+pub extern "system" fn Java_acr_browser_lightning_adblock_easylist_NativeAdblockMatcher_nativeIsExcepted(
+    mut env: JNIEnv,
+    _this: JObject,
+    handle: jlong,
+    request_url: JString,
+    page_url: JString,
+    resource_type: JString,
+) -> jboolean {
+    let result = (|| -> Option<bool> {
+        let matcher = matcher_from(handle)?;
+        let request = get_string(&mut env, &request_url)?;
+        let page = get_string(&mut env, &page_url);
+        let rtype = get_string(&mut env, &resource_type);
+        Some(matcher.is_excepted(&request, page.as_deref(), rtype.as_deref()))
+    })()
+    .unwrap_or(false);
+    result as jboolean
+}
+
+#[unsafe(no_mangle)]
 pub extern "system" fn Java_acr_browser_lightning_adblock_easylist_NativeAdblockMatcher_nativeHostOf(
     mut env: JNIEnv,
     _this: JObject,

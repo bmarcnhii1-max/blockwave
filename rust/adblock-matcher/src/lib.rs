@@ -456,6 +456,84 @@ impl AdblockMatcher {
         result
     }
 
+    /// True if an exception rule covers this request and no $important block
+    /// does. Used to veto hosts-file blocks: EasyList exceptions win over
+    /// both engines (e.g. supplements exceptions for player beacons that a
+    /// hosts-file domain entry would otherwise stall).
+    pub fn is_excepted(
+        &self,
+        request_url: &str,
+        page_url: Option<&str>,
+        resource_type: Option<&str>,
+    ) -> bool {
+        if request_url.is_empty() {
+            return false;
+        }
+        let Some(host) = host_of(request_url) else {
+            return false;
+        };
+        let page_host = page_url.and_then(host_of);
+        let is_third_party = page_host
+            .as_deref()
+            .is_some_and(|ph| !is_first_party(&host, ph));
+        let scheme = request_url
+            .split_once("://")
+            .map(|(s, _)| s.to_lowercase())
+            .filter(|s| !s.is_empty());
+        let snapshot = self
+            .snapshot
+            .read()
+            .unwrap_or_else(|e| e.into_inner())
+            .clone();
+        let indexed = indexed_candidates(&snapshot, &host);
+        let any_literal = snapshot
+            .generic
+            .iter()
+            .chain(indexed.iter())
+            .any(|&i| snapshot.all[i].required_literal.is_some());
+        let url_lower_storage;
+        let url_lower: &str = if any_literal {
+            url_lower_storage = request_url.to_lowercase();
+            &url_lower_storage
+        } else {
+            ""
+        };
+        let mut excepted = false;
+        let mut important_blocked = false;
+        let mut eval = |idx: usize| {
+            let rule = &snapshot.all[idx];
+            if let Some(lit) = &rule.required_literal {
+                if !url_lower.contains(lit.as_str()) {
+                    return;
+                }
+            }
+            if !applies_to(
+                rule,
+                page_host.as_deref(),
+                resource_type,
+                is_third_party,
+                scheme.as_deref(),
+            ) {
+                return;
+            }
+            if !rule.regex.is_match(request_url.as_bytes()) {
+                return;
+            }
+            if rule.important && !rule.is_exception {
+                important_blocked = true;
+            } else if rule.is_exception {
+                excepted = true;
+            }
+        };
+        for &idx in &snapshot.generic {
+            eval(idx);
+        }
+        for &idx in &indexed {
+            eval(idx);
+        }
+        excepted && !important_blocked
+    }
+
     pub fn host_of(url: &str) -> Option<String> {
         host_of(url)
     }
@@ -656,6 +734,18 @@ mod tests {
             required_literal("ads.example.com").as_deref(),
             Some("example")
         );
+    }
+
+    #[test]
+    fn exception_rules_win_and_report() {
+        let parsed = crate::parser::parse("||etahub.com^\n@@||etahub.com/events\n", "t");
+        let matcher = AdblockMatcher::new();
+        matcher.add_rules(parsed.rules);
+        let page = Some("https://www.pornhub.com/");
+        assert!(!matcher.is_blocked("https://etahub.com/events?x=1", page, None));
+        assert!(matcher.is_excepted("https://etahub.com/events?x=1", page, None));
+        assert!(matcher.is_blocked("https://etahub.com/other", page, None));
+        assert!(!matcher.is_excepted("https://etahub.com/other", page, None));
     }
 
     #[test]

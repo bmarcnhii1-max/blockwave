@@ -61,6 +61,12 @@ class NativeAdblockMatcher : Closeable, RuleMatcher {
             handle != 0L && nativeIsBlocked(handle, requestUrl, pageUrl, resourceType)
         }
 
+    /** True if an exception rule covers this request (vetoes hosts-file blocks too). */
+    fun isExcepted(requestUrl: String, pageUrl: String?, resourceType: String?): Boolean =
+        rwLock.readLock().withLock {
+            handle != 0L && nativeIsExcepted(handle, requestUrl, pageUrl, resourceType)
+        }
+
     fun cosmeticCssChunksFor(pageUrl: String, maxChunkBytes: Int = 128_000): List<String> =
         rwLock.readLock().withLock {
             if (handle != 0L) {
@@ -90,6 +96,13 @@ class NativeAdblockMatcher : Closeable, RuleMatcher {
     private external fun nativeClear(handle: Long)
     private external fun nativeRuleCount(handle: Long): Int
     private external fun nativeIsBlocked(
+        handle: Long,
+        requestUrl: String,
+        pageUrl: String?,
+        resourceType: String?,
+    ): Boolean
+
+    private external fun nativeIsExcepted(
         handle: Long,
         requestUrl: String,
         pageUrl: String?,

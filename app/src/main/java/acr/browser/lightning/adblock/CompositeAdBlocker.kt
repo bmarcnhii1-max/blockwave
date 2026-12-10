@@ -44,12 +44,19 @@ class CompositeAdBlocker @Inject constructor(
         }
     }
 
-    override fun isAd(uri: Uri): Boolean =
-        _enabled.value && (hostsAdBlocker.isAd(uri) || easyListAdBlocker.isAd(uri))
+    override fun isAd(uri: Uri): Boolean {
+        if (!_enabled.value) return false
+        val blocked = hostsAdBlocker.isAd(uri) || easyListAdBlocker.isAd(uri)
+        // EasyList exceptions veto both engines (e.g. player beacons that a
+        // hosts-file domain entry would otherwise stall indefinitely).
+        return blocked && !easyListAdBlocker.isExcepted(uri, null, false)
+    }
 
-    override fun isAd(uri: Uri, pageUri: Uri?, isMainFrame: Boolean): Boolean =
-        _enabled.value &&
-            (hostsAdBlocker.isAd(uri) || easyListAdBlocker.isAd(uri, pageUri, isMainFrame))
+    override fun isAd(uri: Uri, pageUri: Uri?, isMainFrame: Boolean): Boolean {
+        if (!_enabled.value) return false
+        val blocked = hostsAdBlocker.isAd(uri) || easyListAdBlocker.isAd(uri, pageUri, isMainFrame)
+        return blocked && !easyListAdBlocker.isExcepted(uri, pageUri, isMainFrame)
+    }
 
     /**
      * CSS hiding ad elements on [pageUrl] (cosmetic filtering), or null if nothing applies.
