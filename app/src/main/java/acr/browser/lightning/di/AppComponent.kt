@@ -4,8 +4,11 @@ import acr.browser.lightning.BrowserApp
 import acr.browser.lightning.adblock.allowlist.SessionAllowListModel
 import acr.browser.lightning.adblock.easylist.EasyListAdBlocker
 import acr.browser.lightning.device.BuildInfo
+import acr.browser.lightning.adblock.AdBlocker
 import acr.browser.lightning.preference.UserPreferencesDataStore
+import acr.browser.lightning.search.SearchEngineProvider
 import android.app.Application
+import kotlinx.coroutines.Deferred
 import dagger.BindsInstance
 import dagger.Component
 import dagger.Module
@@ -36,6 +39,11 @@ interface AppComponent {
     fun easyListAdBlocker(): EasyListAdBlocker
 
     fun userPreferencesDataStore(): UserPreferencesDataStore
+
+    /** The shared (live-toggle) ad blocker, for the Gecko screen. */
+    fun adBlocker(): Deferred<AdBlocker>
+
+    fun searchEngineProvider(): SearchEngineProvider
 
     fun sessionAllowListModel(): SessionAllowListModel
 

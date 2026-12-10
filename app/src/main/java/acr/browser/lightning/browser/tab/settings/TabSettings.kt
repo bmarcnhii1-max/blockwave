@@ -23,6 +23,7 @@ import acr.browser.lightning.useragent.UserAgentProvider
  * @param overviewModeEnabled see [UserPreferencesDataStore.overviewModeEnabled].
  * @param textSize see [UserPreferencesDataStore.textSize].
  * @param blockThirdPartyCookiesEnabled see [UserPreferencesDataStore.blockThirdPartyCookiesEnabled].
+ * @param httpsOnlyEnabled see [UserPreferencesDataStore.httpsOnlyEnabled].
  */
 data class TabSettings(
     val openAvailableAppsEnabled: Boolean,
@@ -43,6 +44,7 @@ data class TabSettings(
     val textSize: TextSize,
     val cookiesEnabled: Boolean,
     val blockThirdPartyCookiesEnabled: Boolean,
+    val httpsOnlyEnabled: Boolean,
 ) {
     companion object {
         /**
@@ -70,6 +72,7 @@ data class TabSettings(
             textSize = userPreferencesDataStore.textSize.get(),
             cookiesEnabled = userPreferencesDataStore.cookiesEnabled.get(),
             blockThirdPartyCookiesEnabled = userPreferencesDataStore.blockThirdPartyCookiesEnabled.get(),
+            httpsOnlyEnabled = userPreferencesDataStore.httpsOnlyEnabled.get(),
         )
     }
 }

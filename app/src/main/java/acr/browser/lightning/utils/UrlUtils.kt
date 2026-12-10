@@ -82,6 +82,47 @@ fun String?.isSpecialUrl(): Boolean =
         || this.endsWith(HomePageFactory.FILENAME))
 
 /**
+ * If this is a public `http://` URL, returns the same URL upgraded to https://.
+ * Returns null for non-http URLs and for local/private hosts (localhost, *.local,
+ * loopback and RFC1918 addresses), which are intentionally left on cleartext.
+ */
+fun String.upgradeToHttpsIfNeeded(): String? {
+    if (!startsWith("http://")) return null
+    val authority = substring("http://".length)
+        .takeWhile { it != '/' && it != '?' && it != '#' }
+    val hostPort = authority.substringAfterLast('@')
+    val host = if (hostPort.startsWith("[")) {
+        hostPort.substringBefore(']').removePrefix("[")
+    } else {
+        hostPort.substringBefore(':')
+    }
+    if (host.isLocalOrPrivateHost()) return null
+    return "https://" + substring("http://".length)
+}
+
+private fun String.isLocalOrPrivateHost(): Boolean {
+    val normalized = lowercase().trimEnd('.')
+    if (
+        normalized == "localhost" ||
+        normalized == "::1" ||
+        normalized == "broadcasthost" ||
+        normalized.endsWith(".local") ||
+        normalized.endsWith(".localhost") ||
+        normalized.endsWith(".lan") ||
+        normalized.endsWith(".home")
+    ) {
+        return true
+    }
+    val octets = normalized.split('.')
+    if (octets.size != 4 || octets.any { it.isEmpty() || !it.all(Char::isDigit) }) return false
+    val a = octets[0].toIntOrNull() ?: return false
+    val b = octets[1].toIntOrNull() ?: return false
+    return a == 10 || a == 127 || a == 0 ||
+        (a == 192 && b == 168) ||
+        (a == 172 && b in 16..31)
+}
+
+/**
  * Determines if the url is a url for the bookmark page.
  *
  * @return true if the url is a bookmark url, false otherwise.

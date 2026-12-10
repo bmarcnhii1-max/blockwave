@@ -210,6 +210,22 @@ class AppModule {
             .build()
     }
 
+    @Singleton
+    @Provides
+    @FilterListsClient
+    fun providesFilterListsHttpClient(
+        appCoroutineScope: AppCoroutineScope,
+        coroutineDispatchers: CoroutineDispatchers,
+        eventListener: EventListener,
+    ): Deferred<OkHttpClient> = appCoroutineScope.async(coroutineDispatchers.io) {
+        // Deliberately cache-free: filter lists use their own file cache with
+        // If-Modified-Since revalidation. Sharing the hosts client (365-day
+        // max-age interceptor) made "update lists now" serve year-old cache.
+        OkHttpClient.Builder()
+            .eventListener(eventListener)
+            .build()
+    }
+
     @Provides
     @Singleton
     fun provideLogger(buildInfo: BuildInfo): Logger = if (buildInfo.buildType == BuildType.DEBUG) {
@@ -391,13 +407,16 @@ class AppModule {
         userPreferencesDataStore: UserPreferencesDataStore,
         bloomFilterAdBlocker: Provider<BloomFilterAdBlocker>,
         easyListAdBlocker: Provider<EasyListAdBlocker>,
-        noOpAdBlocker: NoOpAdBlocker
     ): Deferred<AdBlocker> = appCoroutineScope.async {
-        if (userPreferencesDataStore.adBlockEnabled.get()) {
-            CompositeAdBlocker(bloomFilterAdBlocker.get(), easyListAdBlocker.get())
-        } else {
-            noOpAdBlocker
-        }
+        // Always the composite blocker; the master switch is applied live inside it
+        // (previously the choice was frozen at process start, so toggling the
+        // setting required an app restart).
+        CompositeAdBlocker(
+            bloomFilterAdBlocker.get(),
+            easyListAdBlocker.get(),
+            userPreferencesDataStore,
+            appCoroutineScope,
+        ).also { it.setEnabled(userPreferencesDataStore.adBlockEnabled.get()) }
     }
 }
 
@@ -412,6 +431,10 @@ annotation class SuggestionsClient
 @Qualifier
 @Retention(AnnotationRetention.SOURCE)
 annotation class HostsClient
+
+@Qualifier
+@Retention(AnnotationRetention.SOURCE)
+annotation class FilterListsClient
 
 @Qualifier
 @Retention(AnnotationRetention.SOURCE)

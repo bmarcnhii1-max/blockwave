@@ -39,6 +39,9 @@ class UrlHostsDataSource @AssistedInject constructor(
             val request = Request.Builder()
                 .url(url)
                 .header("User-Agent", userAgent)
+                // The shared hosts client caches aggressively (365d max-age);
+                // an explicit user refresh must revalidate instead of serving cache.
+                .header("Cache-Control", "no-cache")
                 .get()
                 .build()
 

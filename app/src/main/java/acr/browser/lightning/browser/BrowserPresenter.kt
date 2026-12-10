@@ -3,6 +3,8 @@ package acr.browser.lightning.browser
 import acr.browser.lightning.BrowserUiEvent
 import acr.browser.lightning.R
 import acr.browser.lightning.adblock.allowlist.AllowListModel
+import acr.browser.lightning.adblock.easylist.RegistrableDomain
+import acr.browser.lightning.adblock.easylist.EasyListAdBlocker
 import acr.browser.lightning.browser.history.HistoryRecord
 import acr.browser.lightning.browser.keys.KeyCombo
 import acr.browser.lightning.browser.menu.MenuSelection
@@ -51,6 +53,8 @@ import androidx.activity.result.ActivityResult
 import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.core.net.toUri
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.delay
+import org.json.JSONTokener
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.async
@@ -89,6 +93,7 @@ class BrowserPresenter @Inject constructor(
     private val searchEngineProvider: SearchEngineProvider,
     private val historyPageFactory: HistoryPageFactory,
     private val allowListModel: AllowListModel,
+    private val easyListAdBlocker: EasyListAdBlocker,
     private val tabCountNotifier: TabCountNotifier,
     @IncognitoMode private val incognitoMode: Boolean,
     coroutineDispatchers: CoroutineDispatchers,
@@ -109,6 +114,8 @@ class BrowserPresenter @Inject constructor(
     private var currentBookmarks: List<Bookmark> = emptyList()
     private var pendingAction: BrowserContract.Action.LoadUrl? = null
     private var pendingSnackbarAction: EphemeralAction? = null
+
+    private var pickerJob: Job? = null
     private var isCustomViewShowing = false
 
     private val tabJobs: MutableList<Job> = mutableListOf()
@@ -291,6 +298,7 @@ class BrowserPresenter @Inject constructor(
 
                 BrowserUiEvent.StarClick -> onStarClick()
                 BrowserUiEvent.ToggleAdBlockingClick -> onToggleAdBlocking()
+                BrowserUiEvent.HideElementClick -> onHideElementClick()
                 BrowserUiEvent.ToggleDesktopAgentClick -> onToggleDesktopAgent()
                 BrowserUiEvent.ToolsClick -> onToolsClick()
                 is BrowserUiEvent.BookmarkLongClick -> onBookmarkLongClick(browserUiEvent.index)
@@ -1046,7 +1054,8 @@ class BrowserPresenter @Inject constructor(
                 dialog = BrowserViewState.Dialogs.PageTools(
                     areAdsAllowed = allowListModel.isUrlAllowedAds(currentUrl),
                     shouldShowAdBlockOption = !currentUrl.isSpecialUrl(),
-                    blockedCount = currentTab?.blockedCount ?: 0
+                    blockedCount = currentTab?.blockedCount ?: 0,
+                    blockedHosts = currentTab?.blockedHosts ?: emptyList()
                 )
             )
         }
@@ -1067,6 +1076,90 @@ class BrowserPresenter @Inject constructor(
             allowListModel.addUrlToAllowList(currentUrl)
         }
         currentTab?.reload()
+    }
+
+    private val hideElementScript = """
+        (function(){
+         if(window.__bwPickerArmed){return 'armed';}
+         window.__bwPickerArmed=true; window.__bwPicked=null;
+         function esc(s){return (window.CSS&&CSS.escape)?CSS.escape(s):s.replace(/[^a-zA-Z0-9_-]/g,'\\$&');}
+         function seg(el){
+           var s=el.tagName.toLowerCase();
+           if(el.id){ s+='#'+esc(el.id); }
+           else if(el.className&&typeof el.className==='string'){
+             var cs=el.className.trim().split(/\s+/).filter(Boolean).slice(0,3);
+             if(cs.length){ s+='.'+cs.map(esc).join('.'); }
+           }
+           return s;
+         }
+         function sel(el){
+           if(!el||el===document.documentElement){return null;}
+           var s=seg(el);
+           if(el.id){return s;}
+           var p=el.parentElement;
+           if(p){ var ps=sel(p); if(ps){ return ps+' > '+s; } }
+           return s;
+         }
+         function h(e){
+           e.preventDefault(); e.stopPropagation();
+           window.__bwPicked=sel(e.target);
+           document.removeEventListener('click',h,true);
+           window.__bwPickerArmed=false;
+         }
+         document.addEventListener('click',h,true);
+         return 'armed';
+        })()
+    """.trimIndent()
+
+    private suspend fun onHideElementClick() {
+        onDialogDismissed()
+        val tab = currentTab ?: return
+        val url = tab.url
+        if (url.isSpecialUrl()) return
+        showSnackbar(resourceProvider.stringResource(R.string.pick_element_hint))
+        pickerJob?.cancel()
+        pickerJob = browserCoroutineScope.launch {
+            tab.evaluateJavaScript(hideElementScript)
+            repeat(240) {
+                delay(250)
+                val raw = tab.evaluateJavaScript("window.__bwPicked||null")
+                val selector = decodeJsString(raw) ?: return@launch
+                if (selector.isBlank()) return@launch
+                saveCustomCosmetic(url, selector, tab)
+                return@launch
+            }
+        }
+    }
+
+    private fun decodeJsString(raw: String?): String? {
+        if (raw.isNullOrBlank() || raw == "null") return null
+        return try {
+            JSONTokener(raw).nextValue() as? String
+        } catch (_: Exception) {
+            null
+        }
+    }
+
+    private suspend fun saveCustomCosmetic(pageUrl: String, selector: String, tab: TabModel) {
+        pickerJob = null
+        val invalid = selector.any {
+            it == '\\' || it == '{' || it == '}' || it == '<' || it == '>' || it == ';'
+        }
+        val host = pageUrl.toUri().host
+        if (invalid || host.isNullOrBlank()) {
+            showSnackbar(resourceProvider.stringResource(R.string.element_hide_failed))
+            return
+        }
+        val domain = RegistrableDomain.baseDomain(host.lowercase())
+        val line = "$domain##$selector"
+        val existing = userPreferencesDataStore.customCosmetics.get()
+            .lineSequence().map { it.trim() }.filter { it.isNotEmpty() }.toList()
+        if (line !in existing) {
+            userPreferencesDataStore.customCosmetics.set((existing + line).joinToString("\n"))
+            easyListAdBlocker.reload()
+        }
+        tab.reload()
+        showSnackbar(resourceProvider.stringResource(R.string.element_hidden_saved))
     }
 
     private suspend fun onStarClick() {

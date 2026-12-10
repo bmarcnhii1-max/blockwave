@@ -1,0 +1,20 @@
+[package]
+name = "adblock-matcher"
+version = "0.1.0"
+edition = "2021"
+description = "Rust port of BlockWave's AdblockMatcher (EasyList network-rule matching), JNI bindings for Android"
+license = "MPL-2.0"
+
+[lib]
+crate-type = ["rlib", "cdylib"]
+
+[dependencies]
+regex = "1"
+jni = { version = "0.21", optional = true }
+
+[features]
+default = []
+jni = ["dep:jni"]
+
+[profile.release]
+opt-level = 3

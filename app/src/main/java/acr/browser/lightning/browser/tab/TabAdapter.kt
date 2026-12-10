@@ -296,6 +296,13 @@ class TabAdapter @AssistedInject constructor(
         webView().reload()
     }
 
+    override suspend fun evaluateJavaScript(script: String): String? {
+        val view = webView()
+        return kotlinx.coroutines.suspendCancellableCoroutine { cont ->
+            view.evaluateJavascript(script) { result -> cont.resume(result) {} }
+        }
+    }
+
     override suspend fun stopLoading() {
         webView().stopLoading()
     }
@@ -385,6 +392,9 @@ class TabAdapter @AssistedInject constructor(
 
     override val blockedCount: Int
         get() = tabWebViewClient.blockedCount.value
+
+    override val blockedHosts: List<String>
+        get() = tabWebViewClient.blockedHosts.value
 
     override fun downloadRequests(): Flow<PendingDownload> = downloadsShareFlow
 

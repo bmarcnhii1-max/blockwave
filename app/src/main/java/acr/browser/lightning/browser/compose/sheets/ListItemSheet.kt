@@ -31,6 +31,7 @@ fun ListItemSheet(
     title: String,
     items: List<DialogItem>,
     presenter: BrowserPresenter,
+    footer: (@Composable () -> Unit)? = null,
 ) {
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     ModalBottomSheet(
@@ -82,5 +83,6 @@ fun ListItemSheet(
                 }
             }
         }
+        footer?.invoke()
     }
 }

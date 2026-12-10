@@ -160,7 +160,7 @@ class BloomFilterAdBlocker @Inject constructor(
     }
 
     override fun isAd(uri: Uri): Boolean {
-        readyLatch.await(10, TimeUnit.SECONDS)
+        readyLatch.await(2, TimeUnit.SECONDS)
         val domain = uri.host() ?: return false
 
         val mightBeOnBlockList = bloomFilter.mightContain(domain) ||

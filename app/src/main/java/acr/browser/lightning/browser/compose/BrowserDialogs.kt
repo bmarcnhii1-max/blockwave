@@ -135,6 +135,7 @@ fun BrowserDialogs(
             areAdsAllowed = dialog.areAdsAllowed,
             shouldShowAdBlockOption = dialog.shouldShowAdBlockOption,
             blockedCount = dialog.blockedCount,
+            blockedHosts = dialog.blockedHosts,
             presenter = browserPresenter,
         )
 

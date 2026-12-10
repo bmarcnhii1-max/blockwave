@@ -126,21 +126,71 @@ class UserPreferencesDataStore @Inject constructor(
     )
 
     /**
-     * The currently enabled filter list ids, intersected with the known registry.
-     * An explicitly stored empty string means "no lists"; only unknown ids fall back
-     * to the Core defaults.
+     * User-supplied custom filter lists: https URLs, one per line. Custom lists are
+     * always enabled while present; remove a line to disable/unsubscribe.
+     */
+    val customFilterLists: NonNullPreferenceStore<String> = NonNullPreferenceStore(
+        key = stringPreferencesKey(CUSTOM_FILTER_LISTS),
+        dataStore = dataStore,
+        defaultValue = ""
+    )
+
+    suspend fun customFilterLists(): List<acr.browser.lightning.adblock.easylist.FilterList> =
+        acr.browser.lightning.adblock.easylist.CustomFilterLists.parse(customFilterLists.get())
+
+    suspend fun customFilterListById(id: String): acr.browser.lightning.adblock.easylist.FilterList? =
+        customFilterLists().firstOrNull { it.id == id }
+
+    /**
+     * True if http:// navigations should be upgraded to https:// automatically.
+     */
+    val httpsOnlyEnabled: NonNullPreferenceStore<Boolean> = NonNullPreferenceStore(
+        key = booleanPreferencesKey(HTTPS_ONLY),
+        dataStore = dataStore,
+        defaultValue = false
+    )
+
+    /**
+     * True if the Rust (JNI) adblock core should be used when the native library
+     * loads successfully; the Kotlin matcher remains the fallback either way.
+     */
+    val nativeAdblockEnabled: NonNullPreferenceStore<Boolean> = NonNullPreferenceStore(
+        key = booleanPreferencesKey(NATIVE_ADBLOCK),
+        dataStore = dataStore,
+        defaultValue = true
+    )
+
+    /**
+     * User-picked cosmetic hiding rules ("domain##selector", one per line),
+     * created with Page Tools -> Hide element.
+     */
+    val customCosmetics: NonNullPreferenceStore<String> = NonNullPreferenceStore(
+        key = stringPreferencesKey(CUSTOM_COSMETICS),
+        dataStore = dataStore,
+        defaultValue = ""
+    )
+
+    /**
+     * The currently enabled filter list ids, intersected with the known registry
+     * (built-in lists plus user custom lists, which are always enabled).
+     * An explicitly stored empty string means "no built-in lists"; a stored value
+     * containing only unknown ids falls back to the Core defaults.
      */
     suspend fun enabledFilterListIds(): Set<String> {
+        val customIds = customFilterLists().map { it.id }.toSet()
         val raw = filterListsEnabled.get()
-        if (raw.isEmpty()) return emptySet()
+        if (raw.isEmpty()) return customIds
+        val knownIds = acr.browser.lightning.adblock.easylist.FilterListRegistry.ALL
+            .map { it.id }.toSet() + customIds
         val parsed = raw.split(',').map { it.trim() }.filter { it.isNotEmpty() }
-            .filter { acr.browser.lightning.adblock.easylist.FilterListRegistry.byId(it) != null }
+            .filter { it in knownIds }
             .toSet()
-        return if (parsed.isEmpty()) {
+        val base = if (parsed.isEmpty()) {
             acr.browser.lightning.adblock.easylist.FilterListRegistry.DEFAULT_ENABLED_IDS
         } else {
             parsed
         }
+        return base + customIds
     }
 
     /**
@@ -587,3 +637,7 @@ private const val OPEN_AVAILABLE_APPS = "openAvailableApps"
 private const val LIMIT_ACTIVE_TABS = "limitActiveTabs"
 private const val BROWSER_ICON = "browserIcon"
 private const val FILTER_LISTS_ENABLED = "filterListsEnabled"
+private const val CUSTOM_FILTER_LISTS = "customFilterLists"
+private const val HTTPS_ONLY = "httpsOnly"
+private const val NATIVE_ADBLOCK = "nativeAdblock"
+private const val CUSTOM_COSMETICS = "customCosmetics"

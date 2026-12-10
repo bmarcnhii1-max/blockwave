@@ -164,7 +164,8 @@ data class BrowserViewState(
         data class PageTools(
             val areAdsAllowed: Boolean,
             val shouldShowAdBlockOption: Boolean,
-            val blockedCount: Int = 0
+            val blockedCount: Int = 0,
+            val blockedHosts: List<String> = emptyList()
         ) : Dialogs
 
         data object LocalFileBlocked : Dialogs

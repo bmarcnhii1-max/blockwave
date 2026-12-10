@@ -9,7 +9,7 @@ class FakeAdBlockAllowListRepository(
     override suspend fun allAllowListItems(): List<AllowListEntry> = allowList
 
     override suspend fun allowListItemForUrl(domain: String): AllowListEntry? =
-        allowList.firstOrNull { (potentialMatch) -> domain == potentialMatch }
+        allowList.firstOrNull { it.domain == domain }
 
     override suspend fun addAllowListItem(whitelistItem: AllowListEntry) {
         allowList.add(whitelistItem)

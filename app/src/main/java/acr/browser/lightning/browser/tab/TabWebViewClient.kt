@@ -5,6 +5,7 @@ import acr.browser.lightning.adblock.AdBlocker
 import acr.browser.lightning.adblock.CompositeAdBlocker
 import acr.browser.lightning.adblock.allowlist.AllowListModel
 import acr.browser.lightning.browser.tab.settings.TabSettings
+import acr.browser.lightning.concurrency.CoroutineDispatchers
 import acr.browser.lightning.concurrency.TabCoroutineScope
 import acr.browser.lightning.databinding.DialogAuthRequestBinding
 import acr.browser.lightning.databinding.DialogSslWarningBinding
@@ -17,6 +18,7 @@ import acr.browser.lightning.ssl.SslState
 import acr.browser.lightning.ssl.SslWarningPreferences
 import acr.browser.lightning.utils.ThreadSafeFileProvider
 import acr.browser.lightning.utils.isSpecialUrl
+import acr.browser.lightning.utils.upgradeToHttpsIfNeeded
 import android.annotation.SuppressLint
 import android.graphics.Bitmap
 import android.net.Uri
@@ -64,6 +66,7 @@ class TabWebViewClient @AssistedInject constructor(
     @Assisted("files") private val filesStoragePathHandler: InternalStoragePathHandler,
     @Assisted private val tabCoroutineScope: TabCoroutineScope,
     @Assisted private val tabSettings: TabSettings,
+    private val coroutineDispatchers: CoroutineDispatchers,
 ) : WebViewClient() {
 
     /**
@@ -148,6 +151,10 @@ class TabWebViewClient @AssistedInject constructor(
     /** Serializes cosmetic injections; a new navigation cancels the in-flight one. */
     private var cosmeticJob: Job? = null
 
+    /** Incremented on every navigation; posted JS callbacks check it before injecting. */
+    @Volatile
+    private var cosmeticGeneration = 0
+
     init {
         // On cold start the filter lists may not be downloaded yet when the first page
         // loads, so the onPageStarted injection finds an empty engine. Re-inject once the
@@ -158,7 +165,7 @@ class TabWebViewClient @AssistedInject constructor(
             (blocker as? CompositeAdBlocker)?.easyListReady?.await()
             val view = lastView
             if (view != null && currentUrl.isNotEmpty()) {
-                injectCosmeticCss(view, currentUrl)
+                injectCosmeticCss(view, currentUrl, cosmeticGeneration)
             }
         }
     }
@@ -168,6 +175,9 @@ class TabWebViewClient @AssistedInject constructor(
      * tabs therefore never persist it).
      */
     val blockedCount = MutableStateFlow(0)
+
+    /** Distinct hosts blocked on the current page load (most recent last, capped). */
+    val blockedHosts = MutableStateFlow<List<String>>(emptyList())
 
     private fun shouldBlockRequest(pageUrl: String, requestUri: Uri, isMainFrame: Boolean): Boolean {
         if (allowListModel.isUrlAllowedAds(pageUrl)) return false
@@ -188,11 +198,11 @@ class TabWebViewClient @AssistedInject constructor(
      * injected chunks. A new call cancels the in-flight one so redirects/SPA navigations
      * cannot interleave stale and fresh rule sets.
      */
-    private suspend fun injectCosmeticCss(view: WebView, url: String) {
+    private suspend fun injectCosmeticCss(view: WebView, url: String, generation: Int) {
         if (url.isEmpty() || allowListModel.isUrlAllowedAds(url)) return
         val blocker = withTimeoutOrNull(BLOCKER_WAIT_MS) { adBlocker.await() } ?: return
         val chunks = (blocker as? CompositeAdBlocker)?.cosmeticCssChunksFor(url) ?: return
-        if (chunks.isEmpty()) return
+        if (chunks.isEmpty() || generation != cosmeticGeneration) return
         // evaluateJavascript must run on the UI thread; post it if we are elsewhere.
         fun eval(script: String, callback: ((String?) -> Unit)?) {
             try {
@@ -210,7 +220,7 @@ class TabWebViewClient @AssistedInject constructor(
         // them in WebView (callbacks never fire / scripts never run). Each chunk runs only
         // after the previous one completed.
         fun injectChunk(index: Int) {
-            if (index >= chunks.size) return
+            if (index >= chunks.size || generation != cosmeticGeneration) return
             val css = chunks[index]
             val script = "(function(){try{var s=document.createElement('style');" +
                 "s.setAttribute('data-adblock','1');" +
@@ -235,8 +245,11 @@ class TabWebViewClient @AssistedInject constructor(
 
     private fun scheduleCosmeticInjection(view: WebView, url: String) {
         cosmeticJob?.cancel()
-        cosmeticJob = tabCoroutineScope.launch {
-            injectCosmeticCss(view, url)
+        val generation = ++cosmeticGeneration
+        // Chunk building walks tens of thousands of selectors: keep it off the
+        // main-thread tab scope (evaluateJavascript still posts to the UI thread).
+        cosmeticJob = tabCoroutineScope.launch(coroutineDispatchers.io) {
+            injectCosmeticCss(view, url, generation)
         }
     }
 
@@ -270,6 +283,9 @@ class TabWebViewClient @AssistedInject constructor(
         // currentUrl must track the new page BEFORE any blocking decision: workers read it
         // for the allowlist and page context, and injection runs async after this returns.
         updateUrl(url)
+        // The blocked counter is per page load, not per tab lifetime.
+        blockedCount.value = 0
+        blockedHosts.value = emptyList()
         scheduleCosmeticInjection(view, url)
         tabCoroutineScope.launch {
             startedSharedFlow.emit(Unit)
@@ -419,13 +435,20 @@ class TabWebViewClient @AssistedInject constructor(
         }.resizeAndShow()
     }
 
-    override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean =
-        urlHandler.shouldOverrideLoading(
+    override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean {
+        if (tabSettings.httpsOnlyEnabled) {
+            request.url.toString().upgradeToHttpsIfNeeded()?.let { upgraded ->
+                if (headers.isEmpty()) view.loadUrl(upgraded) else view.loadUrl(upgraded, headers)
+                return true
+            }
+        }
+        return urlHandler.shouldOverrideLoading(
             tabSettings.openAvailableAppsEnabled,
             view,
             request.url.toString(),
             headers
         ) || super.shouldOverrideUrlLoading(view, request)
+    }
 
     override fun shouldInterceptRequest(
         view: WebView,
@@ -433,6 +456,11 @@ class TabWebViewClient @AssistedInject constructor(
     ): WebResourceResponse? {
         if (shouldBlockRequest(currentUrl, request.url, request.isForMainFrame)) {
             blockedCount.update { it + 1 }
+            request.url.host?.let { host ->
+                blockedHosts.update { current ->
+                    if (host in current) current else (current + host).takeLast(MAX_BLOCKED_HOSTS)
+                }
+            }
             logger.log(TAG, "Blocked ad request: ${request.url}")
             val empty = ByteArrayInputStream(emptyResponseByteArray)
             val response = WebResourceResponse(BLOCKED_RESPONSE_MIME_TYPE, BLOCKED_RESPONSE_ENCODING, empty)
@@ -443,9 +471,12 @@ class TabWebViewClient @AssistedInject constructor(
             response.setStatusCodeAndReasonPhrase(BLOCKED_STATUS_CODE, BLOCKED_REASON_PHRASE)
             return response
         }
-        return if (request.url.path?.startsWith(files.path) == true) {
+        // Local generated pages are only ever loaded over file://; never serve
+        // them in response to a remote https request that happens to share the path.
+        val isLocalFileRequest = request.url.scheme.equals("file", ignoreCase = true)
+        return if (isLocalFileRequest && request.url.path?.startsWith(files.path) == true) {
             filesStoragePathHandler.handle(request.url.path!!.substring(files.path.length))
-        } else if (request.url.path?.startsWith(cache.path) == true) {
+        } else if (isLocalFileRequest && request.url.path?.startsWith(cache.path) == true) {
             cacheStoragePathHandler.handle(request.url.path!!.substring(cache.path.length))
         } else {
             super.shouldInterceptRequest(view, request)
@@ -487,5 +518,6 @@ class TabWebViewClient @AssistedInject constructor(
         private const val BLOCKED_RESPONSE_ENCODING = "utf-8"
         private const val BLOCKED_STATUS_CODE = 404
         private const val BLOCKED_REASON_PHRASE = "Not Found"
+        private const val MAX_BLOCKED_HOSTS = 50
     }
 }

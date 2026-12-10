@@ -22,7 +22,11 @@ A fast Android browser with a strong built-in ad blocker.
   2. EasyList-style network rules downloaded at runtime (path, resource-type, per-domain and
      third-party aware, `$popup` matched as document loads). Core lists enabled by default:
      EasyList, RU AdList, EasyPrivacy, EasyList Adult parts. Each list can be toggled
-     individually in Settings → Ad blocking.
+     individually in Settings → Ad blocking. Parsing, matching and cosmetic
+     filtering run in the Rust core (`rust/adblock-matcher`, JNI) — the previous
+     Kotlin implementations were removed. The matcher uses a required-literal
+     prefilter (~4x faster than the Kotlin matcher on a 128k-rule bench).
+     Toggle it in Settings → Ad blocking → "Native (Rust) adblock core".
   Cosmetic rules (`##` selectors) are parsed from the same lists and injected as hiding CSS,
   so banners and popups that load from the page's own domain are hidden too. Procedural
   cosmetics (`#?#`, `#$#`) and regex rules are skipped. Blocked requests are answered with
@@ -46,7 +50,7 @@ A fast Android browser with a strong built-in ad blocker.
 
 The browser runs on the system WebView. A GeckoView 160 screen exists alongside it:
 menu → "Open in Gecko (beta)" opens the current page in a Gecko session with strict tracking
-protection. It is now a usable mini-browser: multiple tabs, back/forward/reload, share, popup
+protection. It is now a usable mini-browser: multiple tabs, back/forward/reload, share, find-in-page, popup
 handling. Blocking reuses the shared EasyList engine — ad popups/frames without a user gesture
 are denied via navigation callbacks, and cosmetic hiding CSS is injected through javascript:
 URLs (verified: "Block visibility" checks pass). Measured on-device: **71/100 on
@@ -67,6 +71,18 @@ $env:JAVA_HOME = "C:\Program Files\Android\Android Studio\jbr"  # or any JDK 21+
 
 APK: `app/build/outputs/apk/lightningPlus/debug/app-lightningPlus-debug.apk`
 Unit tests: `.\gradlew.bat testLightningPlusDebugUnitTest`
+
+The Rust core ships prebuilt in `app/src/main/jniLibs` (16 KB-page aligned).
+Rebuild per ABI with cargo (NDK linker + `RUSTFLAGS='-C link-arg=-Wl,-z,max-page-size=16384'`),
+see `rust/adblock-matcher/README.md`. Rust characterization tests:
+`cargo test --manifest-path rust/adblock-matcher/Cargo.toml`.
+
+Release signing is optional and driven by environment variables:
+`ANDROID_KEYSTORE_PATH`, `ANDROID_KEYSTORE_PASSWORD`, `ANDROID_KEY_ALIAS`,
+`ANDROID_KEY_PASSWORD`. Without them the release artifact is left unsigned.
+Custom filter lists (https URLs) can be added in Settings → Ad blocking →
+"Custom filter lists"; each list shows its rule count and last update there.
+Settings → Privacy offers an "HTTPS only" upgrade mode.
 
 Note: `gradle-wrapper.properties` is pinned to Gradle 9.6.0 (locally cached in this environment;
 upstream is 9.8.2 — bump it when network access allows). `local.properties` with `sdk.dir` is a

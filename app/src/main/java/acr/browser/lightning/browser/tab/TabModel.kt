@@ -80,6 +80,12 @@ interface TabModel {
     suspend fun reload()
 
     /**
+     * Evaluates JavaScript in the tab's WebView and returns the JSON-encoded
+     * result string, or null when it fails.
+     */
+    suspend fun evaluateJavaScript(script: String): String?
+
+    /**
      * Stop loading the current page if it is loading. If the page is not loading, has no effect.
      */
     suspend fun stopLoading()
@@ -192,6 +198,11 @@ interface TabModel {
      * The number of ad-blocker blocked requests in this tab.
      */
     val blockedCount: Int
+
+    /**
+     * Distinct hosts blocked on the current page load, most recent last.
+     */
+    val blockedHosts: List<String>
 
     /**
      * The loading progress for the current webpage on a scale of 0-100. If the page is completely

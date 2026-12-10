@@ -28,8 +28,8 @@ class TabPager @Inject constructor(
      * Select the tab with the provided [id] to be displayed by the pager.
      */
     fun selectTab(id: Int) {
+        val webView = webViews[id] ?: return
         container.removeWebViews(excludeId = id)
-        val webView = webViews[id]!!
         if (webView.parent != container) {
             container.addView(
                 webView,

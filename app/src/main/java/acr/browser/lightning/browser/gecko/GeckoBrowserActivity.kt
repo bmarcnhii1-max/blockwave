@@ -2,15 +2,25 @@ package acr.browser.lightning.browser.gecko
 
 import acr.browser.lightning.BrowserApp
 import acr.browser.lightning.R
-import acr.browser.lightning.adblock.easylist.AdblockMatcher
+import acr.browser.lightning.adblock.easylist.RuleMatcher
 import acr.browser.lightning.adblock.easylist.EasyListAdBlocker
+import acr.browser.lightning.adblock.CompositeAdBlocker
 import acr.browser.lightning.adblock.allowlist.SessionAllowListModel
+import acr.browser.lightning.utils.QUERY_PLACE_HOLDER
 import android.content.Context
 import android.content.Intent
+import android.net.Uri
 import android.os.Bundle
+import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.OnBackPressedCallback
+import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.collectAsState
+import androidx.compose.ui.res.stringResource
+import androidx.lifecycle.lifecycleScope
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.launch
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Column
@@ -27,6 +37,7 @@ import androidx.compose.material.icons.filled.ArrowBack
 import androidx.compose.material.icons.filled.ArrowForward
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Refresh
+import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Share
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
@@ -46,6 +57,7 @@ import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
@@ -73,6 +85,12 @@ class GeckoBrowserActivity : ComponentActivity() {
     internal lateinit var easyListAdBlocker: EasyListAdBlocker
     internal lateinit var allowListModel: SessionAllowListModel
 
+    /** Set by the Compose screen; returns true when it consumed the back press. */
+    internal var geckoBackHandler: (() -> Boolean)? = null
+
+    private val adBlockEnabled = MutableStateFlow(true)
+    private val searchTemplate = MutableStateFlow("https://www.google.com/search?q=" + QUERY_PLACE_HOLDER)
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         val component = (application as BrowserApp).applicationComponent
@@ -82,15 +100,29 @@ class GeckoBrowserActivity : ComponentActivity() {
         val startUrl = intent.getStringExtra(EXTRA_URL)?.takeIf { it.isNotBlank() }
             ?: getString(R.string.gecko_start_page)
 
+        // Live master ad-block switch + configured search engine for the address bar.
+        lifecycleScope.launch {
+            val blocker = component.adBlocker().await()
+            if (blocker is CompositeAdBlocker) {
+                adBlockEnabled.value = blocker.enabledFlow.value
+                blocker.enabledFlow.collect { adBlockEnabled.value = it }
+            }
+        }
+        lifecycleScope.launch {
+            searchTemplate.value =
+                component.searchEngineProvider().provideSearchEngine().queryUrl + QUERY_PLACE_HOLDER
+        }
+
         val runtime = GeckoEngine.get(this)
         if (runtime == null) {
+            Toast.makeText(this, R.string.message_gecko_unavailable, Toast.LENGTH_SHORT).show()
             finish()
             return
         }
 
         onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
             override fun handleOnBackPressed() {
-                // Back is handled inside the Compose screen (current tab goBack).
+                if (geckoBackHandler?.invoke() == true) return
                 isEnabled = false
                 onBackPressedDispatcher.onBackPressed()
             }
@@ -101,7 +133,11 @@ class GeckoBrowserActivity : ComponentActivity() {
                 GeckoBrowserScreen(
                     runtime = runtime,
                     startUrl = startUrl,
-                    adblock = GeckoAdblock(easyListAdBlocker, allowListModel),
+                    adblock = GeckoAdblock(easyListAdBlocker, allowListModel) {
+                        adBlockEnabled.value
+                    },
+                    searchTemplateFlow = searchTemplate,
+                    registerBackHandler = { handler -> geckoBackHandler = handler },
                     onShare = { url -> shareUrl(url) },
                     onClose = { finish() },
                 )
@@ -142,32 +178,43 @@ class GeckoBrowserActivity : ComponentActivity() {
 internal class GeckoAdblock(
     private val easyListAdBlocker: EasyListAdBlocker,
     private val allowListModel: SessionAllowListModel,
+    private val isAdBlockEnabled: () -> Boolean = { true },
 ) {
     /**
      * @return true if the load of [uri] (triggered from [pageUrl]) must be denied.
      * Top-level user navigations are never denied — only embedded/popup loads.
      */
     fun shouldDeny(uri: String, pageUrl: String?, topLevel: Boolean): Boolean {
+        if (!isAdBlockEnabled()) return false
         if (topLevel) return false
         if (pageUrl != null && allowListModel.isUrlAllowedAds(pageUrl)) return false
-        val matcher: AdblockMatcher = easyListAdBlocker.matcherSnapshot() ?: return false
+        val matcher: RuleMatcher = easyListAdBlocker.matcherSnapshot() ?: return false
         return matcher.isBlocked(uri, pageUrl, null)
     }
 
     /** CSS hiding ad elements on [pageUrl], split for javascript: URL injection. */
     fun cosmeticChunks(pageUrl: String): List<String> {
+        if (!isAdBlockEnabled()) return emptyList()
         if (pageUrl.isNotEmpty() && allowListModel.isUrlAllowedAds(pageUrl)) return emptyList()
-        return easyListAdBlocker.cosmeticCssChunksFor(pageUrl)
+        // Smaller chunks than WebView: these travel inside javascript: URLs.
+        return easyListAdBlocker.cosmeticCssChunksFor(pageUrl, maxChunkBytes = 32_000)
     }
 }
 
-private data class GeckoTab(
+private const val MAX_GECKO_TABS = 20
+
+private class GeckoTab(
     val id: Int,
     val session: GeckoSession,
-    var title: String = "",
-    var url: String = "",
-    var progress: Int = 100,
-)
+    initialUrl: String = "",
+) {
+    var title by mutableStateOf("")
+    var url by mutableStateOf(initialUrl)
+    var progress by mutableStateOf(100)
+
+    /** Own navigation history (oldest first); the last entry is the current page. */
+    val history = mutableListOf<String>()
+}
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -175,6 +222,8 @@ private fun GeckoBrowserScreen(
     runtime: org.mozilla.geckoview.GeckoRuntime,
     startUrl: String,
     adblock: GeckoAdblock,
+    searchTemplateFlow: kotlinx.coroutines.flow.StateFlow<String>,
+    registerBackHandler: ((() -> Boolean)?) -> Unit,
     onShare: (String) -> Unit,
     onClose: () -> Unit,
 ) {
@@ -182,10 +231,14 @@ private fun GeckoBrowserScreen(
     var selectedId by remember { mutableStateOf(-1) }
     var nextId by remember { mutableStateOf(0) }
     var urlText by remember { mutableStateOf(startUrl) }
+    val searchTemplate by searchTemplateFlow.collectAsState()
+    var findVisible by remember { mutableStateOf(false) }
+    var findText by remember { mutableStateOf("") }
+    var findStatus by remember { mutableStateOf("") }
 
     fun openTab(url: String, select: Boolean = true): GeckoTab {
         val session = GeckoSession()
-        val tab = GeckoTab(id = nextId++, session = session, url = url)
+        val tab = GeckoTab(id = nextId++, session = session, initialUrl = url)
         session.navigationDelegate = GeckoNavDelegate(
             tabs = tabs,
             tabRef = { tabs.firstOrNull { it.id == tab.id } },
@@ -232,6 +285,7 @@ private fun GeckoBrowserScreen(
     DisposableEffect(Unit) {
         openTab(startUrl)
         onDispose {
+            registerBackHandler(null)
             for (tab in tabs) {
                 try {
                     tab.session.close()
@@ -242,11 +296,49 @@ private fun GeckoBrowserScreen(
         }
     }
 
+    fun goBackInHistory(): Boolean {
+        val tab = tabs.firstOrNull { it.id == selectedId } ?: return false
+        if (tab.history.size <= 1) return false
+        tab.history.removeAt(tab.history.lastIndex)
+        tab.session.loadUri(tab.history.last())
+        return true
+    }
+
+    SideEffect {
+        registerBackHandler { goBackInHistory() }
+    }
+
     val current = tabs.firstOrNull { it.id == selectedId }
+
+    fun runFind(forward: Boolean) {
+        val session = current?.session ?: return
+        val finder = session.finder
+        if (findText.isBlank()) {
+            finder.clear()
+            findStatus = ""
+            return
+        }
+        finder.displayFlags = GeckoSession.FINDER_DISPLAY_HIGHLIGHT_ALL
+        val flags = if (forward) {
+            GeckoSession.FINDER_FIND_FORWARD
+        } else {
+            GeckoSession.FINDER_FIND_BACKWARDS
+        }
+        finder.find(findText, flags)
+            .accept(object : GeckoResult.Consumer<GeckoSession.FinderResult> {
+                override fun accept(result: GeckoSession.FinderResult?) {
+                    findStatus = if (result != null && result.total > 0) {
+                        result.current.toString() + "/" + result.total
+                    } else {
+                        "0/0"
+                    }
+                }
+            })
+    }
 
     Scaffold(
         topBar = {
-            TopAppBar(title = { Text("Gecko (beta)") })
+            TopAppBar(title = { Text(stringResource(R.string.gecko_title)) })
         }
     ) { padding ->
         Column(
@@ -262,26 +354,71 @@ private fun GeckoBrowserScreen(
                 keyboardOptions = KeyboardOptions(imeAction = ImeAction.Go),
                 keyboardActions = KeyboardActions(
                     onGo = {
-                        val target = urlText.trim().toGeckoUrl()
+                        val target = urlText.toGeckoUrl(searchTemplate)
                         current?.session?.loadUri(target)
                     }
                 ),
             )
             Row(modifier = Modifier.fillMaxWidth()) {
-                IconButton(onClick = { current?.session?.goBack() }) {
-                    Icon(Icons.Default.ArrowBack, contentDescription = "back")
+                IconButton(onClick = { goBackInHistory() }) {
+                    Icon(Icons.Default.ArrowBack, contentDescription = stringResource(R.string.action_back))
                 }
                 IconButton(onClick = { current?.session?.goForward() }) {
-                    Icon(Icons.Default.ArrowForward, contentDescription = "forward")
+                    Icon(Icons.Default.ArrowForward, contentDescription = stringResource(R.string.action_forward))
                 }
                 IconButton(onClick = { current?.session?.reload() }) {
-                    Icon(Icons.Default.Refresh, contentDescription = "reload")
+                    Icon(Icons.Default.Refresh, contentDescription = stringResource(R.string.gecko_reload))
                 }
                 IconButton(onClick = { current?.let { onShare(it.url) } }) {
-                    Icon(Icons.Default.Share, contentDescription = "share")
+                    Icon(Icons.Default.Share, contentDescription = stringResource(R.string.action_share))
+                }
+                IconButton(
+                    onClick = {
+                        findVisible = !findVisible
+                        if (!findVisible) {
+                            current?.session?.finder?.clear()
+                            findStatus = ""
+                        }
+                    }
+                ) {
+                    Icon(Icons.Default.Search, contentDescription = stringResource(R.string.action_find))
                 }
                 IconButton(onClick = { openTab(startUrl) }) {
-                    Icon(Icons.Default.Add, contentDescription = "new tab")
+                    Icon(Icons.Default.Add, contentDescription = stringResource(R.string.action_new_tab))
+                }
+            }
+            if (findVisible) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    OutlinedTextField(
+                        value = findText,
+                        onValueChange = { findText = it },
+                        modifier = Modifier.weight(1f),
+                        singleLine = true,
+                        keyboardOptions = KeyboardOptions(imeAction = ImeAction.Go),
+                        keyboardActions = KeyboardActions(onGo = { runFind(true) }),
+                    )
+                    Text(
+                        text = findStatus,
+                        modifier = Modifier.padding(horizontal = 8.dp),
+                        maxLines = 1,
+                    )
+                    IconButton(onClick = { runFind(false) }) {
+                        Icon(
+                            Icons.Default.ArrowBack,
+                            contentDescription = stringResource(R.string.find_previous)
+                        )
+                    }
+                    IconButton(onClick = { runFind(true) }) {
+                        Icon(
+                            Icons.Default.ArrowForward,
+                            contentDescription = stringResource(R.string.find_next)
+                        )
+                    }
                 }
             }
             Row(
@@ -316,7 +453,7 @@ private fun GeckoBrowserScreen(
                                     selectedId = tabs.last().id
                                 }
                             }) {
-                                Icon(Icons.Default.Close, contentDescription = "close tab")
+                                Icon(Icons.Default.Close, contentDescription = stringResource(R.string.gecko_close_tab))
                             }
                         }
                     }
@@ -360,7 +497,14 @@ private class GeckoNavDelegate(
         val pageUrl = tabRef()?.url?.takeIf { it.isNotEmpty() }
         if (uri == pageUrl) return null
         if (request.target == GeckoSession.NavigationDelegate.TARGET_WINDOW_NEW) {
-            // Popup window: hand it to a background tab instead of the system default.
+            // Popup window: hand it to a background tab instead of the system default,
+            // unless it is an ad popup or the tab cap is reached (a hostile page can
+            // otherwise spawn sessions without bound).
+            if (tabs.size >= MAX_GECKO_TABS ||
+                adblock.shouldDeny(uri, pageUrl, topLevel = false)
+            ) {
+                return GeckoResult.deny()
+            }
             onOpenPopup(uri)
             return GeckoResult.deny()
         }
@@ -379,7 +523,9 @@ private class GeckoNavDelegate(
         uri: String,
     ): GeckoResult<GeckoSession>? {
         val pageUrl = tabRef()?.url?.takeIf { it.isNotEmpty() }
-        if (adblock.shouldDeny(uri, pageUrl, topLevel = false)) {
+        if (adblock.shouldDeny(uri, pageUrl, topLevel = false) ||
+            tabs.size >= MAX_GECKO_TABS
+        ) {
             return GeckoResult.fromValue(null as GeckoSession?)
         }
         onOpenPopup(uri)
@@ -398,7 +544,12 @@ private class GeckoNavDelegate(
         hasUserGesture: Boolean,
     ) {
         if (url != null) {
-            tabRef()?.url = url
+            tabRef()?.let { tab ->
+                tab.url = url
+                if (tab.history.lastOrNull() != url) {
+                    tab.history.add(url)
+                }
+            }
             onPageChanged(url)
         }
     }
@@ -421,30 +572,24 @@ private fun injectCosmetics(
     }
     if (chunks.isEmpty()) return
     try {
-        val clear = "javascript:(function(){document.querySelectorAll('style[data-adblock]')" +
+        // Percent-encode the whole script: a raw javascript: URL would truncate
+        // at the first '#' (e.g. an #id selector starts the URL fragment).
+        val clearBody = "(function(){document.querySelectorAll('style[data-adblock]')" +
             ".forEach(function(e){e.remove()});})()"
-        session.loadUri(clear)
+        session.loadUri("javascript:" + Uri.encode(clearBody))
         for (css in chunks) {
             // Quote for a JS single-quoted string going through a javascript: URL.
             val quoted = css
                 .replace("\\", "\\\\")
                 .replace("'", "\\'")
                 .replace("\n", "")
-            val script = "javascript:(function(){var s=document.createElement('style');" +
+            val scriptBody = "(function(){var s=document.createElement('style');" +
                 "s.setAttribute('data-adblock','1');s.textContent='$quoted';" +
                 "(document.head||document.documentElement).appendChild(s);})()"
-            session.loadUri(script)
+            session.loadUri("javascript:" + Uri.encode(scriptBody))
         }
     } catch (_: Exception) {
         // javascript: URLs may be restricted on some builds — ETP still applies.
     }
 }
 
-private fun String.toGeckoUrl(): String {
-    val trimmed = trim()
-    if (trimmed.startsWith("http://") || trimmed.startsWith("https://")) return trimmed
-    if (trimmed.contains(" ") || !trimmed.contains(".")) {
-        return "https://www.google.com/search?q=" + java.net.URLEncoder.encode(trimmed, "UTF-8")
-    }
-    return "https://$trimmed"
-}

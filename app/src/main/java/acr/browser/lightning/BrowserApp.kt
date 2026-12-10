@@ -87,7 +87,11 @@ class BrowserApp : Application() {
 
         if (isIncognito) {
             File(dataDir, "app_webview_incognito").deleteRecursively()
-            WebView.setDataDirectorySuffix("incognito")
+            // setDataDirectorySuffix requires API 28 (minSdk is 26): on API 26/27 the
+            // incognito WebView shares the default data directory (API limitation).
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+                WebView.setDataDirectorySuffix("incognito")
+            }
         }
 
         val defaultHandler = Thread.getDefaultUncaughtExceptionHandler()

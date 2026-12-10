@@ -1,7 +1,7 @@
 package acr.browser.lightning.adblock.easylist
 
 import acr.browser.lightning.concurrency.CoroutineDispatchers
-import acr.browser.lightning.di.HostsClient
+import acr.browser.lightning.di.FilterListsClient
 import acr.browser.lightning.log.Logger
 import acr.browser.lightning.useragent.UserAgentProvider
 import android.app.Application
@@ -25,7 +25,7 @@ import javax.inject.Singleton
 @Singleton
 class FilterListDownloader @Inject constructor(
     private val application: Application,
-    @HostsClient private val okHttpClient: Deferred<@JvmSuppressWildcards OkHttpClient>,
+    @FilterListsClient private val okHttpClient: Deferred<@JvmSuppressWildcards OkHttpClient>,
     private val userAgentProvider: UserAgentProvider,
     private val logger: Logger,
     private val coroutineDispatchers: CoroutineDispatchers,
@@ -63,6 +63,7 @@ class FilterListDownloader @Inject constructor(
             val requestBuilder = Request.Builder()
                 .url(url)
                 .header("User-Agent", userAgent)
+                .header("Cache-Control", "no-cache")
                 .get()
             if (target.exists()) {
                 requestBuilder.header("If-Modified-Since", httpDate(target.lastModified()))
@@ -72,6 +73,10 @@ class FilterListDownloader @Inject constructor(
                 val response = okHttpClient.await().newCall(requestBuilder.build()).execute()
                 response.use {
                     if (it.code == 304) {
+                        if (!target.exists() || target.length() == 0L) {
+                            logger.log(TAG, "List $tag not modified but cache missing/empty")
+                            return@withContext false
+                        }
                         // Refresh the mtime so the next cold start skips the conditional
                         // request instead of re-validating forever.
                         target.setLastModified(System.currentTimeMillis())
@@ -110,6 +115,12 @@ class FilterListDownloader @Inject constructor(
                         logger.log(TAG, "List $tag download failed", e)
                         return@withContext false
                     }
+                    // Never let an HTML error page / captive portal overwrite a good
+                    // cached list: validate the payload shape before replacing it.
+                    if (!isPlausibleFilterList(bytes)) {
+                        logger.log(TAG, "List $tag rejected: payload is not a filter list")
+                        return@withContext false
+                    }
                     target.parentFile?.mkdirs()
                     val tmp = File(target.parentFile, target.name + ".tmp")
                     tmp.writeBytes(bytes)
@@ -134,6 +145,22 @@ class FilterListDownloader @Inject constructor(
         private const val MAX_BYTES = 10 * 1024 * 1024
         private const val FALLBACK_USER_AGENT =
             "Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Mobile Safari/537.36"
+
+        /**
+         * Heuristic shape check for a downloaded filter list payload: HTML/XML error
+         * pages and empty bodies are rejected so they cannot replace a good cache.
+         */
+        internal fun isPlausibleFilterList(bytes: ByteArray): Boolean {
+            if (bytes.isEmpty()) return false
+            val head = bytes.copyOf(minOf(bytes.size, 8192))
+                .toString(Charsets.UTF_8).lowercase()
+            if (head.trimStart().startsWith("<")) return false
+            return FILTER_LIST_MARKERS.any { head.contains(it) }
+        }
+
+        private val FILTER_LIST_MARKERS = listOf(
+            "[adblock plus", "||", "@@", "##", "#@#", "#?#",
+        )
 
         private fun httpDate(epochMillis: Long): String {
             val format = java.text.SimpleDateFormat("EEE, dd MMM yyyy HH:mm:ss zzz", java.util.Locale.US)

@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- LeakCanary adds a "Leaks" launcher icon via an activity-alias gated by
+         this bool. Keep heap-dump watching in debug builds, hide the icon. -->
+    <bool name="leak_canary_add_launcher_icon">false</bool>
+</resources>

@@ -27,7 +27,8 @@ class NetscapeBookmarkFormatImporter @Inject constructor(
             val inputStream = application.fileInputStream(uri) ?: return@withContext null
             val document = Jsoup.parse(inputStream, UTF8, "")
 
-            val rootList = document.body().children().first { it.matchesName(LIST_TAG) }
+            val rootList = document.body().children()
+                .firstOrNull { it.matchesName(LIST_TAG) } ?: return@withContext null
 
             rootList.processFolder(ROOT_FOLDER_NAME)
         }
@@ -39,11 +40,12 @@ class NetscapeBookmarkFormatImporter @Inject constructor(
         return children()
             .filter { element -> element.matchesName(ITEM_TAG) }
             .flatMap {
-                val immediateChild = it.child(0)
+                val immediateChild = it.children().firstOrNull() ?: return@flatMap emptyList()
                 when {
                     immediateChild.matchesName(FOLDER_TAG) ->
-                        immediateChild.nextElementSibling()!!
-                            .processFolder(computeFolderName(folderName, immediateChild.text()))
+                        immediateChild.nextElementSibling()
+                            ?.processFolder(computeFolderName(folderName, immediateChild.text()))
+                            ?: emptyList()
 
                     immediateChild.matchesName(BOOKMARK_TAG) ->
                         listOf(

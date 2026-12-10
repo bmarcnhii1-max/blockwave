@@ -32,7 +32,8 @@ class SessionAllowListModelTest {
             adBlockAllowListModel = adBlockAllowListModel,
             logger = NoOpLogger(),
             appCoroutineScope = AppCoroutineScope(this),
-            coroutineDispatchers = FakeCoroutineDispatchers(testScheduler)
+            coroutineDispatchers = FakeCoroutineDispatchers(testScheduler),
+            incognitoMode = false
         )
 
         advanceUntilIdle()
@@ -48,7 +49,8 @@ class SessionAllowListModelTest {
             adBlockAllowListModel = adBlockAllowListModel,
             logger = NoOpLogger(),
             appCoroutineScope = AppCoroutineScope(this),
-            coroutineDispatchers = FakeCoroutineDispatchers(testScheduler)
+            coroutineDispatchers = FakeCoroutineDispatchers(testScheduler),
+            incognitoMode = false
         )
 
         advanceUntilIdle()
@@ -67,7 +69,8 @@ class SessionAllowListModelTest {
             adBlockAllowListModel = adBlockAllowListModel,
             logger = NoOpLogger(),
             appCoroutineScope = AppCoroutineScope(this),
-            coroutineDispatchers = FakeCoroutineDispatchers(testScheduler)
+            coroutineDispatchers = FakeCoroutineDispatchers(testScheduler),
+            incognitoMode = false
         )
 
         advanceUntilIdle()
@@ -85,7 +88,8 @@ class SessionAllowListModelTest {
             adBlockAllowListModel = adBlockAllowListModel,
             logger = NoOpLogger(),
             appCoroutineScope = AppCoroutineScope(this),
-            coroutineDispatchers = FakeCoroutineDispatchers(testScheduler)
+            coroutineDispatchers = FakeCoroutineDispatchers(testScheduler),
+            incognitoMode = false
         )
 
         advanceUntilIdle()
@@ -98,7 +102,8 @@ class SessionAllowListModelTest {
             adBlockAllowListModel = adBlockAllowListModel,
             logger = NoOpLogger(),
             appCoroutineScope = AppCoroutineScope(this),
-            coroutineDispatchers = FakeCoroutineDispatchers(testScheduler)
+            coroutineDispatchers = FakeCoroutineDispatchers(testScheduler),
+            incognitoMode = false
         )
 
         advanceUntilIdle()
@@ -113,7 +118,8 @@ class SessionAllowListModelTest {
             adBlockAllowListModel = adBlockAllowListModel,
             logger = NoOpLogger(),
             appCoroutineScope = AppCoroutineScope(this),
-            coroutineDispatchers = FakeCoroutineDispatchers(testScheduler)
+            coroutineDispatchers = FakeCoroutineDispatchers(testScheduler),
+            incognitoMode = false
         )
 
         advanceUntilIdle()
@@ -126,11 +132,53 @@ class SessionAllowListModelTest {
             adBlockAllowListModel = adBlockAllowListModel,
             logger = NoOpLogger(),
             appCoroutineScope = AppCoroutineScope(this),
-            coroutineDispatchers = FakeCoroutineDispatchers(testScheduler)
+            coroutineDispatchers = FakeCoroutineDispatchers(testScheduler),
+            incognitoMode = false
         )
 
         advanceUntilIdle()
 
         assertThat(newAllowListModel.isUrlAllowedAds("http://test.com")).isFalse()
+    }
+
+    @Test
+    fun `allowlisted registrable domain covers subdomains`() = runTest {
+        val sessionAllowListModel = SessionAllowListModel(
+            adBlockAllowListModel = adBlockAllowListModel,
+            logger = NoOpLogger(),
+            appCoroutineScope = AppCoroutineScope(this),
+            coroutineDispatchers = FakeCoroutineDispatchers(testScheduler),
+            incognitoMode = false
+        )
+
+        advanceUntilIdle()
+
+        sessionAllowListModel.addUrlToAllowList("https://www.test.com/page")
+
+        assertThat(sessionAllowListModel.isUrlAllowedAds("https://test.com/")).isTrue()
+        assertThat(sessionAllowListModel.isUrlAllowedAds("https://sub.test.com/")).isTrue()
+        assertThat(sessionAllowListModel.isUrlAllowedAds("https://other.com/")).isFalse()
+    }
+
+    @Test
+    fun `incognito model neither loads nor persists allowlist`() = runTest {
+        adBlockAllowListModel.allowList.add(AllowListEntry("test.com", 0))
+        val sessionAllowListModel = SessionAllowListModel(
+            adBlockAllowListModel = adBlockAllowListModel,
+            logger = NoOpLogger(),
+            appCoroutineScope = AppCoroutineScope(this),
+            coroutineDispatchers = FakeCoroutineDispatchers(testScheduler),
+            incognitoMode = true
+        )
+
+        advanceUntilIdle()
+
+        assertThat(sessionAllowListModel.isUrlAllowedAds("http://test.com")).isFalse()
+
+        sessionAllowListModel.addUrlToAllowList("https://private.example.com/")
+        advanceUntilIdle()
+
+        assertThat(sessionAllowListModel.isUrlAllowedAds("https://private.example.com/")).isTrue()
+        assertThat(adBlockAllowListModel.allowList.map { it.domain }).containsExactly("test.com")
     }
 }

@@ -30,6 +30,15 @@ class PrivacySettingsScreen @Inject constructor(
                 }
             ),
             ToggleState(
+                title = resourceProvider.stringResource(R.string.https_only),
+                summary = { resourceProvider.stringResource(R.string.https_only_summary) },
+                isChecked = { userPreferencesDataStore.httpsOnlyEnabled.get() },
+                onToggle = {
+                    userPreferencesDataStore.httpsOnlyEnabled.set(it)
+                    null
+                }
+            ),
+            ToggleState(
                 title = resourceProvider.stringResource(R.string.third_party),
                 isChecked = { userPreferencesDataStore.blockThirdPartyCookiesEnabled.get() },
                 onToggle = {

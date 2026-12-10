@@ -1,0 +1,51 @@
+=== basic
+##.banner-ad
+example.com##.sponsored
+example.com,sub.example.org##.promo
+U https://example.com/page
+U https://other.com/page
+U https://sub.example.com/page
+=== exceptions
+##.banner
+example.com#@#.banner
+example.com#@#.promo
+example.com##.promo
+U https://example.com/
+U https://other.com/
+=== exclusions
+~example.com##.ad
+##.banner
+~bad.com##.only-bad
+U https://example.com/
+U https://other.com/
+U https://bad.com/
+U https://sub.bad.com/
+=== mixed-domains
+example.com,~bad.example.com##.mixed
+*.example.com##.wild
+*##.star
+U https://example.com/
+U https://bad.example.com/
+U https://other.com/
+=== unsafe-selectors
+##.foo{color:red}
+##</style><script>alert(1)</script>
+##.bar; color:red
+##.x/*
+##.y\.z
+##.x:url(javascript:alert)
+##.ok-class
+##[data-x="y"]
+##div#banner
+U https://example.com/
+=== procedural-skipped
+example.com#?#.foo
+example.com#$#.bar
+example.com#@$#.baz
+##.banner
+U https://example.com/
+=== general-exception-ignored
+#@#.banner
+##.banner
+##.other
+U https://example.com/

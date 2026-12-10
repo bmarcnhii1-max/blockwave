@@ -92,7 +92,7 @@ class WebViewFactory @Inject constructor(
         }
         settings.mediaPlaybackRequiresUserGesture = true
 
-        settings.mixedContentMode = if (!incognitoMode) {
+        settings.mixedContentMode = if (!incognitoMode && !tabSettings.httpsOnlyEnabled) {
             WebSettings.MIXED_CONTENT_COMPATIBILITY_MODE
         } else {
             WebSettings.MIXED_CONTENT_NEVER_ALLOW

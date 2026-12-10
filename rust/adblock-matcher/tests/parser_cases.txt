@@ -1,0 +1,113 @@
+=== anchors
+[Adblock Plus 2.0]
+! Title: Test anchors
+||ads.example.com^
+||ads.example.com/path/to.js
+||ads.example.com:8080^$script
+|https://banner.example.com/start
+example.com/banner/ads.js
+*/tracker.js
+ads^segment
+||example.com|
+||example.com^|
+||sub.example.com^$important
+@@||ads.example.com/good.js^
+Q https://ads.example.com/x.js https://site/ script
+Q https://ads.example.com:8080/x.js https://site/ script
+Q https://ads.example.com:9090/x.js https://site/ script
+Q https://banner.example.com/start https://site/ -
+Q https://x.example.com/banner/ads.js https://site/ image
+Q https://cdn.site/a/tracker.js https://site/ script
+Q https://cdn.site/ads/banner.js https://site/ script
+Q https://example.com https://site/ -
+Q https://example.com/ https://site/ -
+Q https://sub.example.com/anything https://site/ image
+Q https://ads.example.com/good.js https://site/ script
+=== options
+||a.example.com^$script,image
+||b.example.com^$~script
+||c.example.com^$popup
+||d.example.com^$frame
+||e.example.com^$img
+||f.example.com^$all
+||g.example.com^$third-party
+||h.example.com^$~third-party
+||i.example.com^$domain=news.site|~bad.site
+||j.example.com^$domain=~good.site
+||k.example.com^$scheme=https
+||l.example.com^$scheme=http|https
+||m.example.com^$stylesheet,font,media,object,other,ping,websocket,webrtc,xmlhttprequest,subdocument,document
+Q https://a.example.com/x https://site/ script
+Q https://a.example.com/x https://site/ image
+Q https://a.example.com/x https://site/ stylesheet
+Q https://b.example.com/x https://site/ image
+Q https://b.example.com/x https://site/ script
+Q https://c.example.com/x https://site/ document
+Q https://d.example.com/x https://site/ subdocument
+Q https://e.example.com/x https://site/ image
+Q https://f.example.com/x https://site/ -
+Q https://g.example.com/x https://other.site/ script
+Q https://g.example.com/x https://g.example.com/ script
+Q https://h.example.com/x https://h.example.com/ script
+Q https://i.example.com/x https://news.site/ script
+Q https://i.example.com/x https://bad.site/ script
+Q https://i.example.com/x https://sub.news.site/ script
+Q https://j.example.com/x https://good.site/ script
+Q https://j.example.com/x https://other.site/ script
+Q https://k.example.com/x https://site/ script
+Q http://k.example.com/x https://site/ script
+Q http://l.example.com/x https://site/ script
+Q https://l.example.com/x https://site/ script
+Q https://m.example.com/x https://site/ websocket
+Q https://m.example.com/x https://site/ document
+=== unsupported-and-skipped
+||a.example.com^$redirect=noop.js
+||b.example.com^$csp=default-src
+||c.example.com^$header=cookie
+||d.example.com^$method=POST
+||e.example.com^$removeparam=/x/
+||f.example.com^$jsonprune=foo
+/regex[0-9]+\.js/
+example.com##.banner
+example.com#@#.banner
+example.com#?#.foo
+example.com#$#.foo
+# a comment line
+||ok.example.com^
+||singlelabel^
+||ok2.example.com^$unknownoption
+Q https://ok.example.com/x.js https://site/ script
+Q https://a.example.com/x.js https://site/ script
+Q https://singlelabel/x https://site/ script
+=== wildcard-anchors
+||*.ads.example.com^
+||example.*.com^$script
+||*tracker*.example.net^
+Q https://sub.ads.example.com/x.js https://site/ script
+Q https://ads.example.com/x.js https://site/ script
+Q https://example.foo.com/x.js https://site/ script
+Q https://example.com/x.js https://site/ script
+Q https://mytracker1.example.net/x.js https://site/ script
+Q https://example.net/x.js https://site/ script
+=== misc-skip-rules
+@@
+||
+||||
+|
+||a.b^$domain=
+||a.example.com^$domain=good.site|
+--- not a separator in list text above is fine as rule text
+||ok.example.com^
+Q https://ok.example.com/ https://site/ -
+Q https://a.b/ https://a.b/ script
+=== separator-and-wildcard-mix
+||ads.example.com^$script
+*/ads/*
+example.com/*/banner_*_large.js
+||cdn.example.com^/ad?x=1
+Q https://ads.example.com/x.js https://site/ script
+Q https://ads.example.com/x.png https://site/ image
+Q https://foo.site/ads/bar/baz.js https://site/ script
+Q https://example.com/en/banner_big_large.js?v=2 https://site/ script
+Q https://cdn.example.com/ad?x=1 https://site/ script
+Q https://cdn.example.com/ad?x=2 https://site/ script

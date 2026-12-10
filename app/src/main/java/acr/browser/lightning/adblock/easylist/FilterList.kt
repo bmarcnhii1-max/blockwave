@@ -1,5 +1,8 @@
 package acr.browser.lightning.adblock.easylist
 
+import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
+import java.security.MessageDigest
+
 /**
  * A downloadable EasyList-style filter list.
  *
@@ -91,3 +94,38 @@ object FilterListRegistry {
 
     fun byId(id: String): FilterList? = ALL.firstOrNull { it.id == id }
 }
+
+/** User-supplied custom filter lists (https URLs, one per line in preferences). */
+object CustomFilterLists {
+
+    fun fromUrl(url: String): FilterList? {
+        val trimmed = url.trim()
+        val httpUrl = trimmed.toHttpUrlOrNull() ?: return null
+        if (httpUrl.scheme != "https") return null
+        val digest = MessageDigest.getInstance("SHA-256")
+            .digest(trimmed.toByteArray(Charsets.UTF_8))
+        val suffix = digest.joinToString("") { "%02x".format(it) }.take(12)
+        return FilterList(
+            id = "custom-$suffix",
+            name = httpUrl.host,
+            url = httpUrl.toString(),
+            tier = FilterList.Tier.CORE,
+        )
+    }
+
+    fun parse(raw: String): List<FilterList> =
+        raw.lineSequence().mapNotNull { fromUrl(it) }.distinctBy { it.url }.toList()
+
+    fun serialize(lists: List<FilterList>): String =
+        lists.joinToString("\n") { it.url }
+}
+
+/** Load status of one filter list, surfaced in settings. */
+data class FilterListStatus(
+    val listId: String,
+    val updatedAtMillis: Long? = null,
+    val networkRules: Int = 0,
+    val cosmeticSelectors: Int = 0,
+    val skippedUnsupported: Int = 0,
+    val errorMessage: String? = null,
+)

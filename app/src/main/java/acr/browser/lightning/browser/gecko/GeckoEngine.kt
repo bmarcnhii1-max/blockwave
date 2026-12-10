@@ -9,21 +9,18 @@ import org.mozilla.geckoview.GeckoRuntimeSettings
  * Holds the process-wide [GeckoRuntime] for the experimental Gecko engine.
  *
  * Lazily created on first use so the WebView-based browser pays nothing (no native library
- * load, no extra threads) unless the user actually opens the Gecko screen. All failures are
- * swallowed to null — callers fall back to the WebView engine.
+ * load, no extra threads) unless the user actually opens the Gecko screen.
+ * Creation failures return null (callers fall back to the WebView engine) but are
+ * not latched: the next user attempt retries instead of failing until process death.
  */
 object GeckoEngine {
 
     @Volatile
     private var runtime: GeckoRuntime? = null
 
-    @Volatile
-    private var failed = false
-
     @Synchronized
     fun get(context: Context): GeckoRuntime? {
         runtime?.let { return it }
-        if (failed) return null
         return try {
             val settings = GeckoRuntimeSettings.Builder()
                 .javaScriptEnabled(true)
@@ -37,10 +34,8 @@ object GeckoEngine {
                 .build()
             GeckoRuntime.create(context.applicationContext, settings).also { runtime = it }
         } catch (_: Exception) {
-            failed = true
             null
         } catch (_: UnsatisfiedLinkError) {
-            failed = true
             null
         }
     }

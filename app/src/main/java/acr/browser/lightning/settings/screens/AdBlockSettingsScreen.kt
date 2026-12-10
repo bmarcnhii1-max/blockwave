@@ -4,6 +4,7 @@ import acr.browser.lightning.BuildConfig
 import acr.browser.lightning.R
 import acr.browser.lightning.adblock.BloomFilterAdBlocker
 import acr.browser.lightning.adblock.easylist.EasyListAdBlocker
+import acr.browser.lightning.adblock.easylist.CustomFilterLists
 import acr.browser.lightning.adblock.easylist.FilterListRegistry
 import acr.browser.lightning.adblock.source.HostsSourcePreference
 import acr.browser.lightning.adblock.source.HostsSourceType
@@ -19,6 +20,8 @@ import acr.browser.lightning.settings.framework.SettingsFrameworkState
 import acr.browser.lightning.settings.framework.SettingsSnackBarState
 import acr.browser.lightning.settings.framework.ToggleState
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
+import java.text.DateFormat
+import java.util.Date
 import javax.inject.Inject
 
 class AdBlockSettingsScreen @Inject constructor(
@@ -37,10 +40,36 @@ class AdBlockSettingsScreen @Inject constructor(
                     userPreferencesDataStore.adBlockEnabled.set(it)
                     null
                 }),
+            ToggleState(
+                title = resourceProvider.stringResource(R.string.native_adblock),
+                summary = { resourceProvider.stringResource(R.string.native_adblock_summary) },
+                isChecked = { userPreferencesDataStore.nativeAdblockEnabled.get() },
+                onToggle = {
+                    userPreferencesDataStore.nativeAdblockEnabled.set(it)
+                    easyListAdBlocker.reload()
+                    null
+                }),
             *FilterListRegistry.ALL.map { list ->
                 ToggleState(
                     title = list.name,
-                    summary = { list.url },
+                    summary = {
+                        val status = easyListAdBlocker.listStatuses.value[list.id]
+                        if (status == null) {
+                            list.url
+                        } else if (status.errorMessage != null) {
+                            list.url + "\n" + resourceProvider.stringResource(
+                                R.string.filter_list_status_error, status.errorMessage
+                            )
+                        } else {
+                            val updated = status.updatedAtMillis?.let {
+                                DateFormat.getDateTimeInstance(DateFormat.SHORT, DateFormat.SHORT)
+                                    .format(Date(it))
+                            } ?: "-"
+                            list.url + "\n" + resourceProvider.stringResource(
+                                R.string.filter_list_status, status.networkRules, updated
+                            )
+                        }
+                    },
                     isChecked = { userPreferencesDataStore.enabledFilterListIds().contains(list.id) },
                     onToggle = { checked ->
                         val ids = userPreferencesDataStore.enabledFilterListIds().toMutableSet()
@@ -55,6 +84,121 @@ class AdBlockSettingsScreen @Inject constructor(
                     }
                 )
             }.toTypedArray(),
+            ClickableState(
+                title = resourceProvider.stringResource(R.string.custom_filter_lists),
+                summary = {
+                    val customs = userPreferencesDataStore.customFilterLists()
+                    if (customs.isEmpty()) {
+                        resourceProvider.stringResource(R.string.custom_filter_lists_summary_empty)
+                    } else {
+                        customs.joinToString("\n") { it.url }
+                    }
+                },
+                onClick = ClickableOnClick.ItemSelector(
+                    produceState = {
+                        val customs = userPreferencesDataStore.customFilterLists()
+                        SettingsBottomSheetChooserState(
+                            title = resourceProvider.stringResource(R.string.custom_filter_lists),
+                            values = listOf(
+                                SettingsBottomSheetChooserState.ChooserEntry(
+                                    resourceProvider.stringResource(R.string.custom_filter_lists_add)
+                                )
+                            ) + customs.map {
+                                SettingsBottomSheetChooserState.ChooserEntry(it.url)
+                            },
+                            selected = 0,
+                        )
+                    },
+                    onSelected = { index ->
+                        val customs = userPreferencesDataStore.customFilterLists()
+                        if (index == 0) {
+                            ClickableOnClick.Input(
+                                produceState = {
+                                    SettingsBottomSheetInputState(
+                                        title = resourceProvider.stringResource(
+                                            R.string.custom_filter_lists
+                                        ),
+                                        currentValue = "",
+                                        hint = "https://example.com/list.txt",
+                                    )
+                                },
+                                onValueUpdated = { value ->
+                                    val newList = CustomFilterLists.fromUrl(value)
+                                    if (newList == null) {
+                                        ClickableOnClick.Snackbar {
+                                            SettingsSnackBarState(
+                                                resourceProvider.stringResource(
+                                                    R.string.custom_filter_lists_invalid
+                                                )
+                                            )
+                                        }
+                                    } else {
+                                        ClickableOnClick.Action {
+                                            val updated =
+                                                (userPreferencesDataStore.customFilterLists() + newList)
+                                                    .distinctBy { it.url }
+                                            userPreferencesDataStore.customFilterLists.set(
+                                                CustomFilterLists.serialize(updated)
+                                            )
+                                            easyListAdBlocker.reload()
+                                        }
+                                    }
+                                }
+                            )
+                        } else {
+                            ClickableOnClick.Action {
+                                val remaining = customs.toMutableList()
+                                if (index - 1 in remaining.indices) {
+                                    remaining.removeAt(index - 1)
+                                }
+                                userPreferencesDataStore.customFilterLists.set(
+                                    CustomFilterLists.serialize(remaining)
+                                )
+                                easyListAdBlocker.reload()
+                            }
+                        }
+                    }
+                )
+            ),
+            ClickableState(
+                title = resourceProvider.stringResource(R.string.custom_cosmetics),
+                summary = {
+                    val lines = userPreferencesDataStore.customCosmetics.get()
+                        .lineSequence().map { it.trim() }.filter { it.isNotEmpty() }.toList()
+                    if (lines.isEmpty()) {
+                        resourceProvider.stringResource(R.string.custom_cosmetics_empty)
+                    } else {
+                        lines.joinToString("\n")
+                    }
+                },
+                onClick = ClickableOnClick.ItemSelector(
+                    produceState = {
+                        val lines = userPreferencesDataStore.customCosmetics.get()
+                            .lineSequence().map { it.trim() }.filter { it.isNotEmpty() }.toList()
+                        SettingsBottomSheetChooserState(
+                            title = resourceProvider.stringResource(R.string.custom_cosmetics),
+                            values = lines.map {
+                                SettingsBottomSheetChooserState.ChooserEntry(it)
+                            },
+                            selected = 0,
+                        )
+                    },
+                    onSelected = { index ->
+                        ClickableOnClick.Action {
+                            val lines = userPreferencesDataStore.customCosmetics.get()
+                                .lineSequence().map { it.trim() }.filter { it.isNotEmpty() }
+                                .toMutableList()
+                            if (index in lines.indices) {
+                                lines.removeAt(index)
+                            }
+                            userPreferencesDataStore.customCosmetics.set(
+                                lines.joinToString("\n")
+                            )
+                            easyListAdBlocker.reload()
+                        }
+                    }
+                )
+            ),
             ClickableState(
                 title = resourceProvider.stringResource(R.string.block_filters_refresh),
                 summary = { resourceProvider.stringResource(R.string.block_filters_refresh_summary) },

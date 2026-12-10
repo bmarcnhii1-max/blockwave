@@ -1,0 +1,108 @@
+RULES domain-anchor
+RULE ||ads.example.com^
+Q https://ads.example.com/banner.js https://news.site/ script
+Q https://sub.ads.example.com/banner.js https://news.site/ script
+Q https://notads.example.com/banner.js https://news.site/ script
+Q https://ads.example.com.evil.com/banner.js https://news.site/ script
+RULES substring
+RULE ads/banner.js
+Q https://cdn.site/ads/banner.js https://site/ script
+Q https://cdn.site/js/app.js https://site/ script
+RULES exception
+RULE ||ads.example.com^
+RULE @@||ads.example.com/good.js^
+Q https://ads.example.com/good.js https://site/ script
+Q https://ads.example.com/bad.js https://site/ script
+RULES important
+RULE ||ads.example.com^$important
+RULE @@||ads.example.com^
+Q https://ads.example.com/x.js https://site/ script
+RULES type-script
+RULE ||ads.example.com^$script
+Q https://ads.example.com/x.js https://site/ script
+Q https://ads.example.com/x.png https://site/ image
+Q https://ads.example.com/x.js https://site/ -
+RULES domain-option
+RULE ||ads.example.com^$domain=news.site
+Q https://ads.example.com/x.js https://news.site/a script
+Q https://ads.example.com/x.js https://other.site/a script
+Q https://ads.example.com/x.js https://sub.news.site/a script
+RULES domain-exclusions-only
+RULE ||ads.example.com^$third-party,domain=~good.site
+Q https://ads.example.com/x.js https://other.site/ script
+Q https://ads.example.com/x.js https://good.site/ script
+RULES third-party
+RULE ||ads.example.com^$third-party
+Q https://ads.example.com/x.js https://other.site/ script
+Q https://ads.example.com/x.js https://ads.example.com/ script
+Q https://ads.example.com/x.js https://www.example.com/ script
+Q https://ads.example.com/x.js https://example.com/ script
+RULES popup
+RULE ||ads.example.com^$popup
+Q https://ads.example.com/popup.html https://site/ document
+Q https://ads.example.com/popup.html https://site/ script
+RULES negated-type
+RULE ||ads.example.com^$~script
+Q https://ads.example.com/x.png https://site/ image
+Q https://ads.example.com/x.js https://site/ script
+RULES frame-img-alias
+RULE ||ads.example.com^$frame
+RULE ||track.example.com^$img
+Q https://ads.example.com/f https://site/ subdocument
+Q https://ads.example.com/f https://site/ script
+Q https://track.example.com/pixel https://site/ image
+RULES all-option
+RULE ||ads.example.com^$all
+Q https://ads.example.com/x https://site/ -
+Q https://ads.example.com/x https://site/ image
+RULES scheme-https
+RULE ||ads.example.com^$scheme=https
+Q https://ads.example.com/x.js https://site/ script
+Q http://ads.example.com/x.js https://site/ script
+RULES wildcard-anchor
+RULE ||*.ads.example.com^
+Q https://sub.ads.example.com/x.js https://site/ script
+Q https://deep.sub.ads.example.com/x.js https://site/ script
+Q https://ads.example.com/x.js https://site/ script
+RULES supplement-path
+RULE ||evtubescms.phncdn.com/pre_videos/
+Q https://evtubescms.phncdn.com/pre_videos/002/945/492/2945492/mp4_720.mp4 https://www.pornhub.com/ media
+Q https://pix-fl.phncdn.com/c6371/videos/original.mp4 https://www.pornhub.com/ media
+RULES caret-port
+RULE |http://example.com^
+Q http://example.com:8080/ https://site/ -
+RULES trailing-pipe
+RULE ||example.com|
+Q https://example.com https://site/ -
+Q https://example.com/ https://site/ -
+RULES websocket
+RULE ||example.com^$websocket
+Q ws://example.com/socket https://site/ websocket
+Q wss://example.com/socket https://site/ websocket
+RULES github-io-thirdparty
+RULE ||ads.example.github.io^$third-party
+Q https://ads.example.github.io/x.js https://a.other.github.io/ script
+Q https://ads.example.github.io/x.js https://www.example.github.io/ script
+RULES unicode-and-case
+RULE ||ADS.Example.COM^$script
+Q https://ads.example.com/x.js https://site/ script
+Q https://ADS.EXAMPLE.COM/x.js https://site/ script
+Q https://ads.example.com/путь/баннер.js https://site/ script
+Q data:text/html,hi https://site/ -
+Q https://site/ https://site/ script
+HOST https://user:pass@ads.example.com:8080/x
+HOST https://example.com/x
+HOST not a url
+HOST https://ads.example.com?x=1
+HOST https://ads.example.com#frag
+HOST https://[2001:db8::1]/x
+HOST https://[::1]:8080/x
+HOST https://EXAMPLE.com.
+BASE a.example.co.uk
+BASE a.example.org
+BASE www.example.github.io
+BASE example.github.io
+BASE 192.168.0.1
+BASE www.example.com.
+BASE localhost
+BASE a.b.example.com

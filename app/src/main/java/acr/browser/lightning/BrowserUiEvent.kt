@@ -194,6 +194,11 @@ sealed interface BrowserUiEvent {
     data object ToggleAdBlockingClick : BrowserUiEvent
 
     /**
+     * Hide-element picker was requested from Page Tools.
+     */
+    data object HideElementClick : BrowserUiEvent
+
+    /**
      * Call when the user clicks on the star icon to add a bookmark for the current page or remove
      * the existing one.
      */

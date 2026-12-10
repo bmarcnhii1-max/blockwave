@@ -42,6 +42,20 @@ android {
         compose = true
     }
 
+    // Optional release signing from CI/local env vars; without them the release
+    // artifact stays unsigned (local builds) instead of silently using a debug key.
+    val releaseKeystorePath = System.getenv("ANDROID_KEYSTORE_PATH")
+    signingConfigs {
+        create("release") {
+            if (!releaseKeystorePath.isNullOrBlank()) {
+                storeFile = file(releaseKeystorePath)
+                storePassword = System.getenv("ANDROID_KEYSTORE_PASSWORD")
+                keyAlias = System.getenv("ANDROID_KEY_ALIAS")
+                keyPassword = System.getenv("ANDROID_KEY_PASSWORD")
+            }
+        }
+    }
+
     buildTypes {
         named("debug") {
             multiDexEnabled = true
@@ -52,9 +66,10 @@ android {
             enableAndroidTestCoverage = false
 
             // Debug only: GeckoView native libs are huge — package arm64 (physical test
-            // devices) instead of every ABI. Release keeps all ABIs below.
+            // devices) plus x86_64 (emulators) instead of every ABI.
             ndk {
                 abiFilters.add("arm64-v8a")
+                abiFilters.add("x86_64")
             }
         }
 
@@ -62,6 +77,9 @@ android {
             multiDexEnabled = false
             isMinifyEnabled = !isCi
             isShrinkResources = !isCi
+            if (!releaseKeystorePath.isNullOrBlank()) {
+                signingConfig = signingConfigs.getByName("release")
+            }
             setProguardFiles(listOf("proguard-project.txt"))
             enableUnitTestCoverage = false
             enableAndroidTestCoverage = false
@@ -69,8 +87,8 @@ android {
             ndk {
                 abiFilters.add("arm64-v8a")
                 abiFilters.add("armeabi-v7a")
-                abiFilters.add("armeabi")
-                abiFilters.add("mips")
+                abiFilters.add("x86_64")
+                abiFilters.add("x86")
             }
         }
     }
